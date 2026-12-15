@@ -1,0 +1,62 @@
+name: Unzip
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_file:
+        description: 'Nama file zip di root repo'
+        required: true
+        default: 'SoftLauncher-repo.zip'
+      delete_zip:
+        description: 'Hapus file zip setelah diekstrak'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PAT_TOKEN || github.token }}
+
+      - name: Extract and commit
+        env:
+          ZIP: ${{ inputs.zip_file }}
+          DELETE_ZIP: ${{ inputs.delete_zip }}
+          HAS_PAT: ${{ secrets.PAT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$ZIP" ]; then
+            echo "::error::File '$ZIP' tidak ditemukan di root repo"
+            exit 1
+          fi
+          rm -rf /tmp/x && mkdir /tmp/x
+          unzip -q "$ZIP" -x '*/.git' '*/.git/*' '.git' '.git/*' -d /tmp/x
+          shopt -s dotglob nullglob
+          items=(/tmp/x/*)
+          if [ ${#items[@]} -eq 1 ] && [ -d "${items[0]}" ]; then
+            src="${items[0]}"
+          else
+            src=/tmp/x
+          fi
+          if [ "$HAS_PAT" != "true" ] && [ -d "$src/.github" ]; then
+            echo "::warning::PAT_TOKEN tidak ada, folder .github dilewati"
+            rm -rf "$src/.github"
+          fi
+          cp -a "$src"/. .
+          if [ "$DELETE_ZIP" = "true" ]; then rm -f "$ZIP"; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan"
+          else
+            git commit -m "Unzip $ZIP"
+            git push
+          fi
