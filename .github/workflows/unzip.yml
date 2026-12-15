@@ -3,10 +3,10 @@ name: Unzip
 on:
   workflow_dispatch:
     inputs:
-      zip_file:
-        description: 'Nama file zip di root repo'
+      zip_pattern:
+        description: 'Pola nama zip di root repo (default cocok untuk versi (1))'
         required: true
-        default: 'SoftLauncher-repo.zip'
+        default: 'SoftLauncher-repo*(1)*.zip'
       delete_zip:
         description: 'Hapus file zip setelah diekstrak'
         type: boolean
@@ -27,30 +27,43 @@ jobs:
 
       - name: Extract and commit
         env:
-          ZIP: ${{ inputs.zip_file }}
+          PATTERN: ${{ inputs.zip_pattern }}
           DELETE_ZIP: ${{ inputs.delete_zip }}
           HAS_PAT: ${{ secrets.PAT_TOKEN != '' }}
         run: |
           set -euo pipefail
-          if [ ! -f "$ZIP" ]; then
-            echo "::error::File '$ZIP' tidak ditemukan di root repo"
+          shopt -s dotglob nullglob
+
+          files=( $PATTERN )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::Tidak ada file yang cocok dengan pola '$PATTERN'. File zip di root:"
+            ls -1 *.zip || true
             exit 1
           fi
+          ZIP="${files[0]}"
+          if [ ${#files[@]} -gt 1 ]; then
+            echo "::warning::Ada ${#files[@]} file cocok, memakai: $ZIP"
+          fi
+          echo "Mengekstrak: $ZIP"
+
           rm -rf /tmp/x && mkdir /tmp/x
           unzip -q "$ZIP" -x '*/.git' '*/.git/*' '.git' '.git/*' -d /tmp/x
-          shopt -s dotglob nullglob
+
           items=(/tmp/x/*)
           if [ ${#items[@]} -eq 1 ] && [ -d "${items[0]}" ]; then
             src="${items[0]}"
           else
             src=/tmp/x
           fi
+
           if [ "$HAS_PAT" != "true" ] && [ -d "$src/.github" ]; then
             echo "::warning::PAT_TOKEN tidak ada, folder .github dilewati"
             rm -rf "$src/.github"
           fi
+
           cp -a "$src"/. .
-          if [ "$DELETE_ZIP" = "true" ]; then rm -f "$ZIP"; fi
+          if [ "$DELETE_ZIP" = "true" ]; then rm -f -- "$ZIP"; fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
